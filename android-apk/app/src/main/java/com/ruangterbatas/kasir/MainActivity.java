@@ -6,12 +6,16 @@ import android.app.Activity;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothSocket;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.print.PrintAttributes;
+import android.print.PrintDocumentAdapter;
+import android.print.PrintManager;
 import android.util.Base64;
 import android.view.View;
 import android.view.Window;
@@ -28,6 +32,7 @@ import org.json.JSONObject;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -38,9 +43,11 @@ public class MainActivity extends Activity {
     private static final UUID SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805f9b34fb");
     private static final int REQ_BT_PERMS = 1001;
     private static final int REQ_FILE_CHOOSER = 1002;
+    private static final int REQ_SAVE_CSV = 1003;
 
     private WebView webView;
     private ValueCallback<Uri[]> fileUploadCallback;
+    private String pendingCsvContent = null;
     private final ExecutorService btExecutor = Executors.newSingleThreadExecutor();
 
     private BluetoothSocket btSocket;
@@ -119,6 +126,18 @@ public class MainActivity extends Activity {
                 fileUploadCallback.onReceiveValue(results);
                 fileUploadCallback = null;
             }
+            return;
+        }
+        if (requestCode == REQ_SAVE_CSV) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null && pendingCsvContent != null) {
+                try (OutputStream os = getContentResolver().openOutputStream(data.getData())) {
+                    if (os != null) {
+                        os.write(pendingCsvContent.getBytes(StandardCharsets.UTF_8));
+                        os.flush();
+                    }
+                } catch (Exception ignored) {}
+            }
+            pendingCsvContent = null;
             return;
         }
         super.onActivityResult(requestCode, resultCode, data);
@@ -227,6 +246,42 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public boolean isAvailable() {
             return true;
+        }
+
+        @JavascriptInterface
+        public void printPage(final String jobName) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        PrintManager pm = (PrintManager) MainActivity.this.getSystemService(Context.PRINT_SERVICE);
+                        if (pm != null && webView != null) {
+                            String name = (jobName != null && !jobName.isEmpty()) ? jobName : "Laporan Kasir RT";
+                            PrintDocumentAdapter adapter = webView.createPrintDocumentAdapter(name);
+                            pm.print(name, adapter, new PrintAttributes.Builder().build());
+                        }
+                    } catch (Exception ignored) {}
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void saveCsvFile(final String filename, final String csvContent) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        pendingCsvContent = csvContent != null ? csvContent : "";
+                        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                        intent.addCategory(Intent.CATEGORY_OPENABLE);
+                        intent.setType("text/csv");
+                        intent.putExtra(Intent.EXTRA_TITLE, (filename != null && !filename.isEmpty()) ? filename : "laporan.csv");
+                        startActivityForResult(intent, REQ_SAVE_CSV);
+                    } catch (Exception e) {
+                        pendingCsvContent = null;
+                    }
+                }
+            });
         }
 
         @JavascriptInterface
