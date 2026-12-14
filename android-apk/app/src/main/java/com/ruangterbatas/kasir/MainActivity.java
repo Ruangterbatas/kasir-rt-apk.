@@ -46,6 +46,7 @@ public class MainActivity extends Activity {
     private static final int REQ_SAVE_CSV = 1003;
 
     private WebView webView;
+    private WebView activePrintWebView;
     private ValueCallback<Uri[]> fileUploadCallback;
     private String pendingCsvContent = null;
     private final ExecutorService btExecutor = Executors.newSingleThreadExecutor();
@@ -260,6 +261,41 @@ public class MainActivity extends Activity {
                             PrintDocumentAdapter adapter = webView.createPrintDocumentAdapter(name);
                             pm.print(name, adapter, new PrintAttributes.Builder().build());
                         }
+                    } catch (Exception ignored) {}
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void printHtmlDocument(final String fullHtml, final String jobName) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        final String name = (jobName != null && !jobName.isEmpty()) ? jobName : "Laporan Kasir RT";
+                        WebView pv = new WebView(MainActivity.this);
+                        pv.setBackgroundColor(Color.WHITE);
+                        WebSettings pws = pv.getSettings();
+                        pws.setJavaScriptEnabled(false);
+                        pws.setAllowFileAccess(false);
+                        pv.setWebViewClient(new WebViewClient() {
+                            @Override
+                            public void onPageFinished(WebView view, String url) {
+                                try {
+                                    PrintManager pm = (PrintManager) MainActivity.this.getSystemService(Context.PRINT_SERVICE);
+                                    if (pm != null) {
+                                        PrintDocumentAdapter adapter = view.createPrintDocumentAdapter(name);
+                                        PrintAttributes attrs = new PrintAttributes.Builder()
+                                                .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                                                .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                                                .build();
+                                        pm.print(name, adapter, attrs);
+                                    }
+                                } catch (Exception ignored) {}
+                            }
+                        });
+                        activePrintWebView = pv;
+                        pv.loadDataWithBaseURL(null, fullHtml != null ? fullHtml : "", "text/html", "UTF-8", null);
                     } catch (Exception ignored) {}
                 }
             });
